@@ -1,15 +1,16 @@
-"""Efficient page-by-page PDF text extraction using PyMuPDF."""
+"""Efficient page-by-page PDF text extraction using pypdf."""
 
 from pathlib import Path
 
-import pymupdf
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 from app.models.parsed_document import ParsedDocument, ParsedPageSpan
 from app.parsers.base import BaseParser, PDFParsingError
 
 
 class PDFParser(BaseParser):
-    """Extract PDF text and metadata without reading the raw file into memory."""
+    """Extract PDF text and metadata using a seekable file stream."""
 
     file_type = "pdf"
 
@@ -19,19 +20,21 @@ class PDFParser(BaseParser):
 
         try:
             with self._create_text_buffer() as text_buffer:
-                with pymupdf.open(path) as document:
-                    if document.needs_pass:
+                with path.open("rb") as stream:
+                    document = PdfReader(stream)
+                    if document.is_encrypted and not document.decrypt(""):
                         raise PDFParsingError(
                             "Password-protected PDFs are not supported: "
                             f"'{path.name}'."
                         )
 
                     page_spans: list[ParsedPageSpan] = []
-                    for page_index, page in enumerate(document):
+                    for page_index, page in enumerate(document.pages):
                         if page_index:
                             text_buffer.write("\n")
-                        start_char = text_buffer.tell()
-                        page_text = page.get_text("text")
+                        # Text stream positions may count UTF-8 bytes instead of characters.
+                        start_char = page_spans[-1].end_char + 1 if page_spans else 0
+                        page_text = page.extract_text()
                         text_buffer.write(page_text)
                         page_spans.append(
                             ParsedPageSpan(
@@ -42,17 +45,20 @@ class PDFParser(BaseParser):
                         )
 
                     metadata = {
-                        key: str(value)
-                        for key, value in document.metadata.items()
-                        if value not in (None, "")
+                        key[1].lower() + key[2:]: str(value)
+                        for key, value in (document.metadata or {}).items()
+                        if len(key) > 1 and value not in (None, "")
                     }
-                    page_count = document.page_count
+                    metadata["format"] = document.pdf_header.replace("-", " ")
+                    page_count = len(document.pages)
 
                 text_buffer.seek(0)
                 extracted_text = text_buffer.read()
         except PDFParsingError:
             raise
-        except (OSError, RuntimeError, ValueError) as exc:
+        except (
+            OSError, RuntimeError, ValueError, PyPdfError, KeyError, IndexError, TypeError
+        ) as exc:
             raise PDFParsingError(f"Unable to parse PDF: '{path.name}'.") from exc
 
         parsed = self._build_document(

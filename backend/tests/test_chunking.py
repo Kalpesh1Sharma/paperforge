@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-import pymupdf
 import pytest
 from docx import Document
+from reportlab.pdfgen.canvas import Canvas
 
 from app.chunking import (
     ChunkingConfig,
@@ -362,10 +362,9 @@ def test_parser_factory_integration_for_markdown_pdf_and_docx(tmp_path: Path) ->
     markdown_path.write_text("# Title\n\nMarkdown evidence.", encoding="utf-8")
 
     pdf_path = tmp_path / "research.pdf"
-    pdf = pymupdf.open()
-    pdf.new_page().insert_text((72, 72), "PDF evidence")
-    pdf.save(pdf_path)
-    pdf.close()
+    pdf = Canvas(str(pdf_path))
+    pdf.drawString(72, 720, "PDF evidence")
+    pdf.save()
 
     docx_path = tmp_path / "research.docx"
     docx = Document()

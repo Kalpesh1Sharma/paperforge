@@ -5,7 +5,9 @@ import re
 import tempfile
 from pathlib import Path
 
-import fitz
+from pypdf import PdfReader, PdfWriter
+from pypdf.errors import PyPdfError
+from pypdf.generic import NameObject, TextStringObject
 from playwright.sync_api import sync_playwright
 
 from app.reports.enhanced_models import EnhancedResearchReport
@@ -167,18 +169,14 @@ class PDFRenderer:
         page_numbers: dict[str, int] = {}
 
         try:
-            with fitz.open(pdf_path) as document:
-                for page in document:
-                    for link in page.get_links():
-                        anchor = str(link.get("nameddest", "")).lstrip("#")
-                        page_index = link.get("page")
-                        if (
-                            anchor in expected_anchors
-                            and isinstance(page_index, int)
-                            and page_index >= 0
-                        ):
-                            page_numbers.setdefault(anchor, page_index + 1)
-        except (OSError, RuntimeError, ValueError) as exc:
+            with PdfReader(pdf_path) as document:
+                for name, destination in document.named_destinations.items():
+                    anchor = name.lstrip("/#")
+                    if anchor in expected_anchors:
+                        index = document.get_destination_page_number(destination)
+                        if index is not None and index >= 0:
+                            page_numbers[anchor] = index + 1
+        except (OSError, RuntimeError, ValueError, PyPdfError) as exc:
             logger.warning("Unable to resolve PDF table-of-contents pages: %s", exc)
             return {}
 
@@ -342,16 +340,13 @@ class PDFRenderer:
         metadata_path = pdf_path.with_name("report-metadata.pdf")
 
         try:
-            with fitz.open(pdf_path) as document:
-                metadata = dict(document.metadata)
-                metadata.update(_PDF_INFO_METADATA)
-                if pdf_info_metadata is not None:
-                    metadata.update(pdf_info_metadata)
-                document.set_metadata(metadata)
-                document.set_language(_PDF_LANGUAGE)
-                document.save(metadata_path)
+            with PdfWriter(clone_from=pdf_path) as document:
+                metadata = _PDF_INFO_METADATA | (pdf_info_metadata or {})
+                document.add_metadata({"/" + k.title(): v for k, v in metadata.items()})
+                document.root_object[NameObject("/Lang")] = TextStringObject(_PDF_LANGUAGE)
+                document.write(metadata_path)
             metadata_path.replace(pdf_path)
-        except (OSError, RuntimeError, ValueError) as exc:
+        except (OSError, RuntimeError, ValueError, PyPdfError) as exc:
             raise ReportRenderingError(
                 "Unable to apply metadata to the rendered PDF."
             ) from exc

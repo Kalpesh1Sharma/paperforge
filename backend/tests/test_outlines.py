@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-import fitz
+from reportlab.pdfgen.canvas import Canvas
 from fastapi.testclient import TestClient
 from starlette.datastructures import UploadFile
 
@@ -112,14 +112,14 @@ def test_generation_rejects_sections_changed_after_approval(tmp_path: Path) -> N
 
 
 def test_create_scans_real_pdf_and_removes_temporary_source_copy(tmp_path: Path) -> None:
-    document = fitz.open()
-    page = document.new_page()
-    page.insert_text(
-        (72, 72),
+    buffer = BytesIO()
+    document = Canvas(buffer)
+    document.drawString(
+        72, 720,
         "System architecture methodology performance evidence findings API implementation.",
     )
-    payload = document.tobytes()
-    document.close()
+    document.save()
+    payload = buffer.getvalue()
     service = OutlineService(tmp_path, UploadService(tmp_path, 1_000_000))
     upload = UploadFile(BytesIO(payload), filename="architecture.pdf")
 
@@ -132,11 +132,11 @@ def test_create_scans_real_pdf_and_removes_temporary_source_copy(tmp_path: Path)
 
 
 def test_outline_api_creates_and_approves_an_edited_revision(tmp_path: Path) -> None:
-    document = fitz.open()
-    page = document.new_page()
-    page.insert_text((72, 72), "Architecture API methodology findings and evidence.")
-    payload = document.tobytes()
-    document.close()
+    buffer = BytesIO()
+    document = Canvas(buffer)
+    document.drawString(72, 720, "Architecture API methodology findings and evidence.")
+    document.save()
+    payload = buffer.getvalue()
     service = OutlineService(tmp_path, UploadService(tmp_path, 1_000_000))
     app.dependency_overrides[get_outline_service] = lambda: service
     try:

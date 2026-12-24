@@ -1,12 +1,8 @@
 # PaperForge
 
-> PaperForge turns source PDFs into evidence-grounded research reports with traceable provenance and human-approved document edits.
+PaperForge turns one to five PDFs into a research report. Readers can trace findings to source pages, inspect excerpts, and export JSON, Markdown, HTML, PDF or editable DOCX. Authors can revise sections and lock approved text. Optional SuperDocs review shows the proposed Executive Summary edit before a person approves or rejects it.
 
-PaperForge is a document-intelligence workflow for research that needs to remain inspectable. It accepts one PDF or an ordered set of two to five PDFs, builds a structured report from grounded source evidence, and preserves source identity through the publication view. Consequential editorial changes are then proposed through SuperDocs, shown as exact before/after text, and applied only after an explicit human decision.
-
-The product story is simple: **source documents → grounded synthesis → traceable report → precise edit → human review → verified commit**.
-
-![PaperForge report workspace](docs/images/report-workspace.png)
+**Try it locally.** Follow [Getting started](#getting-started), then upload [the two-page research note](backend/sample.pdf). It compares two search methods using invented data. Inspect the 68% and 81% hit rates on page 2, check the report against the source and download the PDF or editable DOCX. The example measures no real service.
 
 ## Why PaperForge
 
@@ -19,7 +15,7 @@ PaperForge treats the report as a grounded, persisted publication rather than a 
 1. Upload one PDF or two to five ordered source PDFs.
 2. Parse and chunk each source independently.
 3. Extract structured knowledge and synthesize one grounded research report.
-4. Inspect reader-facing findings with source labels such as `sample_02_ranking_evaluation.pdf · p. 2`.
+4. Inspect reader-facing findings with source labels such as `sample.pdf · p. 2`.
 5. Request one controlled Executive Summary editorial improvement.
 6. Review the exact before/after proposal and explicitly approve or reject it.
 7. Download a verified reviewed DOCX when the approved change is confirmed in the export.
@@ -89,7 +85,7 @@ PaperForge never automatically approves a proposed edit. Each change is approved
 
 ```text
 SUPPORTED BY
-sample_02_ranking_evaluation.pdf · p. 2
+sample.pdf · p. 2
 ```
 
 These labels come from actual document filenames and chunk order. They let a reader follow a report finding back to its supporting source excerpt without exposing internal UUIDs in the publication.
@@ -143,10 +139,6 @@ The React interface presents PaperForge as one coherent research product:
 
 Provider-supplied `old_html` and `new_html` are never injected into the React tree. The UI converts them to plain text with `DOMParser`, trims common prefix/suffix context, and displays a bounded changed region as text.
 
-![Upload source PDFs](docs/images/upload.png)
-
-![Human review before and after](docs/images/human-review.png)
-
 ## API
 
 | Method | Endpoint | Purpose |
@@ -181,7 +173,7 @@ Interactive API documentation is available locally at `http://127.0.0.1:8000/doc
 **Backend**
 
 - Python, FastAPI, and Pydantic
-- PyMuPDF for PDF extraction
+- pypdf for PDF extraction, destinations and metadata
 - Ordered BYOK providers (Gemini, Mistral, Groq, or a generic OpenAI-compatible endpoint) with deterministic fallback
 - Playwright for professional publication-style PDF rendering
 - httpx for the narrow SuperDocs client
@@ -200,6 +192,8 @@ Interactive API documentation is available locally at `http://127.0.0.1:8000/doc
 - SuperDocs API, with explicit per-change human approval
 
 ## Getting started
+
+Tested with Python 3.12 and Node.js 24. Use two terminals from the repository root. For a local demo set both `AI_PROVIDER` and `AI_PROVIDER_ORDER` to `deterministic` in `backend/.env` and leave provider keys blank. No external account is required.
 
 ### Backend
 
@@ -243,7 +237,7 @@ In a second terminal:
 
 ```bash
 cd frontend
-npm install
+npm ci
 ```
 
 Copy `.env.example` to `.env`, then run:
@@ -259,6 +253,13 @@ Default local URLs:
 - API docs: `http://127.0.0.1:8000/docs`
 
 The frontend environment contains only `VITE_API_BASE_URL`. Never place AI-provider or SuperDocs keys in Vite environment files or browser storage.
+
+To try the API directly, run this from the repository root with the backend running.
+
+```bash
+curl -f -F file=@backend/sample.pdf http://127.0.0.1:8000/reports
+# Use the returned report_id in GET /reports/{report_id}/pdf or /editable-docx.
+```
 
 ## Configuration
 
@@ -314,10 +315,9 @@ Backend tests:
 
 ```bash
 cd backend
-python -m pytest tests -q --basetemp .pytest-final
+python -m pip install -r requirements-dev.txt
+python -m pytest tests -q
 ```
-
-The verified backend suite currently has **326 passing tests**. The frontend suite has **11 passing tests**.
 
 Frontend validation:
 
@@ -367,6 +367,24 @@ docs/
 examples/
 ```
 
-## Final status
+## Limitations and data handling
 
-**Phase 2 complete — professional report prototype.** Source PDFs become configurable grounded reports with page-aware citations, quality feedback, three publication formats, normal editable DOCX export, optional controlled review, and a documented single-instance Docker deployment path.
+- Use PDFs with selectable text. Scans require separate OCR. Password-protected PDFs are unsupported. Reading order and page attribution can vary with complex layouts. Verify citations against the original pages.
+- The local provider is deterministic. Remote AI providers can receive source text and SuperDocs receives report HTML for review. Check permissions before processing sensitive material. Keep keys on the server.
+- Uploaded sources and outputs persist locally. Keep this unauthenticated workspace off the public internet.
+
+## Planned Exa integration
+
+Exa is **planned**. The current release uses uploaded PDFs only.
+
+1. Offer semantic search for research discovery from a user-entered question. Keep private source text out of queries by default.
+2. Retrieve external evidence from selected results. Store the URL, title, retrieval date and excerpt separately from PDF page references.
+3. Support citation verification by showing claims alongside passages and flagging missing or conflicting support for human review. Compare retrieval against keyword search using labeled public queries.
+
+## Contributing
+
+Open an issue with reproducible steps and synthetic inputs. Keep pull requests focused, include regression tests and run the [checks](#testing). Exclude credentials, personal documents, local databases and browser chrome from contributions. Preserve the [frontend notices](frontend/public/THIRD_PARTY_NOTICES.txt) with distributed builds.
+
+## License
+
+PaperForge is licensed under [Apache 2.0](LICENSE). Third-party components retain their own terms.

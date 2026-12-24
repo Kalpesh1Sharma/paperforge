@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from uuid import UUID
 
-import fitz
+from pypdf import PdfReader, PdfWriter
 import pytest
 
 from app.reports import (
@@ -99,12 +100,11 @@ def _anchor_bearing_html(presentation: PresentationModel) -> str:
 
 def _minimal_pdf_bytes() -> bytes:
     """Create a valid PDF payload for a mocked Playwright export."""
-    document = fitz.open()
-    try:
-        document.new_page()
-        return document.tobytes()
-    finally:
-        document.close()
+    output = BytesIO()
+    with PdfWriter() as document:
+        document.add_blank_page(width=612, height=792)
+        document.write(output)
+    return output.getvalue()
 
 
 class FakePage:
@@ -364,14 +364,14 @@ def test_pdf_renderer_writes_a4_pdf_and_closes_all_resources(
     assert manager.exited is True
     _assert_no_temporary_artifacts(output_path.parent)
 
-    document = fitz.open(returned_path)
+    document = PdfReader(returned_path)
     try:
         metadata = document.metadata
-        assert metadata["title"] == "PaperForge Research Report"
-        assert metadata["author"] == "PaperForge"
-        assert metadata["creator"] == "PaperForge"
-        assert metadata["subject"] == "AI Research Report"
-        assert document.language == "en"
+        assert metadata["/Title"] == "PaperForge Research Report"
+        assert metadata["/Author"] == "PaperForge"
+        assert metadata["/Creator"] == "PaperForge"
+        assert metadata["/Subject"] == "AI Research Report"
+        assert document.root_object["/Lang"] == "en"
     finally:
         document.close()
 
@@ -455,11 +455,11 @@ def test_pdf_renderer_uses_presentation_cover_for_document_metadata(
         tmp_path / "publication.pdf",
     )
 
-    with fitz.open(output_path) as document:
-        assert document.metadata["title"] == "Cloud AI Assessment"
-        assert document.metadata["author"] == "Kalpesh Sharma"
-        assert document.metadata["subject"] == "Cloud AI"
-        assert document.metadata["creator"] == "PaperForge"
+    with PdfReader(output_path) as document:
+        assert document.metadata["/Title"] == "Cloud AI Assessment"
+        assert document.metadata["/Author"] == "Kalpesh Sharma"
+        assert document.metadata["/Subject"] == "Cloud AI"
+        assert document.metadata["/Creator"] == "PaperForge"
 
 
 def test_pdf_renderer_preserves_anchor_bearing_presentation_html_through_adapter(
@@ -642,7 +642,7 @@ def test_pdf_renderer_maps_metadata_and_final_replacement_failures(
     def fail_metadata_open(*_: object, **__: object) -> object:
         raise OSError("metadata write failed")
 
-    monkeypatch.setattr(pdf_renderer.fitz, "open", fail_metadata_open)
+    monkeypatch.setattr(pdf_renderer, "PdfWriter", fail_metadata_open)
     metadata_output = tmp_path / "metadata.pdf"
     with pytest.raises(ReportRenderingError, match="metadata"):
         PDFRenderer().render(_report(), metadata_output)
@@ -665,3 +665,14 @@ def test_pdf_renderer_maps_metadata_and_final_replacement_failures(
         PDFRenderer().render(_report(), replacement_output)
     assert not replacement_output.exists()
     _assert_no_temporary_artifacts(tmp_path)
+
+
+def test_toc_resolves_pdf_names_and_page_numbers(tmp_path: Path) -> None:
+    path = tmp_path / "toc.pdf"
+    with PdfWriter() as writer:
+        writer.add_blank_page(width=612, height=792)
+        writer.add_blank_page(width=612, height=792)
+        writer.add_named_destination("/findings", 1)
+        writer.write(path)
+    assert PDFRenderer._toc_page_numbers(path, ("findings",)) == {"findings": 2}
+    assert PDFRenderer._toc_page_numbers(path, ("findings", "missing")) == {}

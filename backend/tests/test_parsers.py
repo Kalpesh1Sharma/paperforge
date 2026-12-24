@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-import pymupdf
 import pytest
 from docx import Document
+from reportlab.pdfgen.canvas import Canvas
 
 from app.parsers import (
     DOCXParsingError,
@@ -22,12 +22,13 @@ from app.parsers import (
 
 
 def _create_pdf(path: Path) -> None:
-    document = pymupdf.open()
-    document.set_metadata({"title": "Research Notes", "author": "PaperForge"})
-    document.new_page().insert_text((72, 72), "Introduction")
-    document.new_page().insert_text((72, 72), "Findings")
-    document.save(path)
-    document.close()
+    document = Canvas(str(path))
+    document.setTitle("Research Notes")
+    document.setAuthor("PaperForge")
+    for text in ("Introduction", "Findings"):
+        document.drawString(72, 720, text)
+        document.showPage()
+    document.save()
 
 
 def _create_docx(path: Path) -> None:
@@ -165,3 +166,32 @@ def test_unreadable_docx_raises_meaningful_error(tmp_path: Path) -> None:
 
     with pytest.raises(DOCXParsingError):
         DocxParser().parse(file_path)
+
+
+def test_pdf_page_spans_count_unicode_characters(tmp_path: Path) -> None:
+    path = tmp_path / "unicode.pdf"
+    canvas = Canvas(str(path))
+    texts = ["Évaluation du café", "Résumé"]
+    for text in texts:
+        canvas.drawString(72, 720, text)
+        canvas.showPage()
+    canvas.save()
+
+    parsed = PDFParser().parse(path)
+    assert [
+        parsed.extracted_text[span.start_char:span.end_char].strip()
+        for span in parsed.pages
+    ] == texts
+    assert parsed.pages[-1].end_char == len(parsed.extracted_text)
+
+
+def test_password_protected_pdf_has_a_parser_error(tmp_path: Path) -> None:
+    from pypdf import PdfWriter
+
+    path = tmp_path / "locked.pdf"
+    with PdfWriter() as writer:
+        writer.add_blank_page(width=612, height=792)
+        writer.encrypt("test-only", algorithm="AES-256")
+        writer.write(path)
+    with pytest.raises(PDFParsingError, match="Password-protected"):
+        PDFParser().parse(path)
